@@ -62,9 +62,6 @@ export default function ConsolePage() {
     switch (command) {
       case "whoami":
         addLog({ type: "warning", text: currentHost });
-        addLog({ type: "output", text: "" });
-        addLog({ type: "error", text: `⚠️ 당신은 ${gameState.username}입니다` });
-        addLog({ type: "error", text: "⚠️ 하지만 시스템은 당신을 dev.kim으로 인식합니다" });
         break;
 
       case "pwd":
@@ -94,6 +91,7 @@ export default function ConsolePage() {
         break;
 
       case "cat":
+      case "vi":
         if (!parts[1]) {
           addLog({ type: "error", text: "사용법: cat <file>" });
         } else if (parts[1] === "logs/activity.log" || (currentPath === "~/logs" && parts[1] === "activity.log")) {
@@ -124,8 +122,6 @@ export default function ConsolePage() {
           addLog({ type: "output", text: "2026-03-08" });
           addLog({ type: "error", text: "ERROR: home directory not found" });
           addLog({ type: "error", text: "ERROR: user identity not found" });
-          addLog({ type: "output", text: "" });
-          addLog({ type: "error", text: "⚠️ 일반 작업 기록이 점점 개인 기록으로 변질되었습니다" });
           increaseAIAwareness(30);
         } else {
           addLog({ type: "error", text: `cat: ${parts[1]}: No such file or directory` });
@@ -380,16 +376,15 @@ export default function ConsolePage() {
           if (chapter >= 2) {
             addLog({ type: "output", text: "" });
             addLog({ type: "output", text: "3: eth1: <BROADCAST,MULTICAST,UP>" });
-            addLog({ type: "warning", text: "    inet 10.0.0.21/24  (dev.kim)" });
+            addLog({ type: "output", text: "    inet 10.0.0.21/24  (dev.kim)" });
           }
           if (chapter >= 3) {
             addLog({ type: "output", text: "" });
             addLog({ type: "output", text: "4: eth2: <BROADCAST,MULTICAST,UP>" });
-            addLog({ type: "warning", text: "    inet 10.0.0.24/24  (dev.park)" });
+            addLog({ type: "output", text: "    inet 10.0.0.24/24  (dev.park)" });
           }
           if (chapter >= 2) {
             addLog({ type: "output", text: "" });
-            addLog({ type: "error", text: "⚠️ 주의: dev.kim은 대시보드에서 퇴사 처리됨" });
           }
         } else {
           addLog({ type: "error", text: "사용법: ip a" });
@@ -402,11 +397,11 @@ export default function ConsolePage() {
         addLog({ type: "output", text: `      inet 10.0.0.17  netmask 255.255.255.0` });
         if (chapter >= 2) {
           addLog({ type: "output", text: "" });
-          addLog({ type: "warning", text: `eth1: inet 10.0.0.21  (dev.kim)` });
+          addLog({ type: "output", text: `eth1: inet 10.0.0.21  (dev.kim)` });
         }
         if (chapter >= 3) {
           addLog({ type: "output", text: "" });
-          addLog({ type: "warning", text: `eth2: inet 10.0.0.24  (dev.park)` });
+          addLog({ type: "output", text: `eth2: inet 10.0.0.24  (dev.park)` });
         }
         break;
 
@@ -424,18 +419,11 @@ export default function ConsolePage() {
             addLog({ type: "success", text: "64 bytes from 10.0.0.21: icmp_seq=1 time=0ms" });
             addLog({ type: "success", text: "64 bytes from 10.0.0.21: icmp_seq=2 time=0ms" });
             addLog({ type: "success", text: "64 bytes from 10.0.0.21: icmp_seq=3 time=0ms" });
-            addLog({ type: "warning", text: "" });
-            addLog({ type: "warning", text: "⚠️ 응답 시간이 0ms로 고정되어 있습니다" });
-            addLog({ type: "warning", text: "⚠️ 이것은 같은 물리적 공간을 의미합니다" });
-            if (chapter >= 3) {
-              addLog({ type: "error", text: "⚠️ dev.kim은 퇴사 처리되었으나 여전히 응답 중" });
-            }
           } else {
             addLog({ type: "output", text: "PING 10.0.0.21 (dev.kim) 56 bytes of data" });
             addLog({ type: "error", text: "Request timeout for icmp_seq 1" });
             addLog({ type: "error", text: "Request timeout for icmp_seq 2" });
             addLog({ type: "error", text: "Request timeout for icmp_seq 3" });
-            addLog({ type: "warning", text: "" });
             addLog({ type: "warning", text: "밤에 다시 시도해보세요..." });
           }
         } else if (parts[1] === "10.0.0.24") {

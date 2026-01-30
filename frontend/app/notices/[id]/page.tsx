@@ -11,6 +11,7 @@ import { Separator } from "@/components/ui/separator";
 import { useGame } from "@/contexts/GameContext";
 import { useChapter } from "@/hooks/useChapter";
 import { getNotices } from "@/lib/notices";
+import {MarkdownRenderer} from "@/components/MarkDownRenderer";
 
 export default function NoticeDetailPage() {
   const router = useRouter();
@@ -34,7 +35,7 @@ export default function NoticeDetailPage() {
     // 해당 공지 찾기
     const notices = getNotices(gameState);
     const foundNotice = notices.find(n => n.id === id);
-    
+
     if (foundNotice) {
       // 이미 같은 공지가 설정되어 있으면 업데이트 안함
       if (!notice || notice.id !== foundNotice.id) {
@@ -50,280 +51,6 @@ export default function NoticeDetailPage() {
     }
   }, [id, gameState.playerActions.agreedToHardWorker, gameState.currentChapter, gameState.playerActions.readNotices]);
 
-  // 마크다운 텍스트를 React 컴포넌트로 렌더링
-  const renderMarkdownContent = (text: string) => {
-    if (!text) return null;
-    
-    const lines = text.split('\n');
-    const elements: React.ReactNode[] = [];
-    let inList = false;
-    let inBlockquote = false;
-    let listItems: string[] = [];
-    let blockquoteItems: string[] = [];
-    
-    const processText = (line: string) => {
-      // 볼드 처리
-      const parts: React.ReactNode[] = [];
-      let lastIndex = 0;
-      const boldRegex = /\*\*(.*?)\*\*/g;
-      let match;
-      
-      while ((match = boldRegex.exec(line)) !== null) {
-        if (match.index > lastIndex) {
-          parts.push(line.substring(lastIndex, match.index));
-        }
-        parts.push(<strong key={match.index} className="font-semibold">{match[1]}</strong>);
-        lastIndex = match.index + match[0].length;
-      }
-      if (lastIndex < line.length) {
-        parts.push(line.substring(lastIndex));
-      }
-      
-      return parts.length > 0 ? parts : [line];
-    };
-    
-    lines.forEach((line, index) => {
-      const trimmed = line.trim();
-      
-      // 헤딩 처리
-      if (trimmed.startsWith('### ')) {
-        if (inList) {
-          elements.push(
-            <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-              {listItems.map((item, i) => (
-                <li key={i}>{processText(item)}</li>
-              ))}
-            </ul>
-          );
-          listItems = [];
-          inList = false;
-        }
-        if (inBlockquote) {
-          elements.push(
-            <blockquote key={`blockquote-${index}`} className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-              {blockquoteItems.map((item, i) => (
-                <p key={i}>{processText(item)}</p>
-              ))}
-            </blockquote>
-          );
-          blockquoteItems = [];
-          inBlockquote = false;
-        }
-        elements.push(
-          <h3 key={`h3-${index}`} className="font-semibold mt-4 mb-2 text-lg">
-            {processText(trimmed.substring(4))}
-          </h3>
-        );
-        return;
-      }
-      
-      if (trimmed.startsWith('## ')) {
-        if (inList) {
-          elements.push(
-            <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-              {listItems.map((item, i) => (
-                <li key={i}>{processText(item)}</li>
-              ))}
-            </ul>
-          );
-          listItems = [];
-          inList = false;
-        }
-        if (inBlockquote) {
-          elements.push(
-            <blockquote key={`blockquote-${index}`} className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-              {blockquoteItems.map((item, i) => (
-                <p key={i}>{processText(item)}</p>
-              ))}
-            </blockquote>
-          );
-          blockquoteItems = [];
-          inBlockquote = false;
-        }
-        elements.push(
-          <h2 key={`h2-${index}`} className="text-xl font-bold mb-3 mt-6">
-            {processText(trimmed.substring(3))}
-          </h2>
-        );
-        return;
-      }
-      
-      if (trimmed.startsWith('# ')) {
-        if (inList) {
-          elements.push(
-            <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-              {listItems.map((item, i) => (
-                <li key={i}>{processText(item)}</li>
-              ))}
-            </ul>
-          );
-          listItems = [];
-          inList = false;
-        }
-        if (inBlockquote) {
-          elements.push(
-            <blockquote key={`blockquote-${index}`} className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-              {blockquoteItems.map((item, i) => (
-                <p key={i}>{processText(item)}</p>
-              ))}
-            </blockquote>
-          );
-          blockquoteItems = [];
-          inBlockquote = false;
-        }
-        elements.push(
-          <h1 key={`h1-${index}`} className="text-2xl font-bold mb-4">
-            {processText(trimmed.substring(2))}
-          </h1>
-        );
-        return;
-      }
-      
-      // 인용구 처리
-      if (trimmed.startsWith('> ')) {
-        if (inList) {
-          elements.push(
-            <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-              {listItems.map((item, i) => (
-                <li key={i}>{processText(item)}</li>
-              ))}
-            </ul>
-          );
-          listItems = [];
-          inList = false;
-        }
-        if (!inBlockquote) {
-          inBlockquote = true;
-        }
-        blockquoteItems.push(trimmed.substring(2));
-        return;
-      } else if (inBlockquote && trimmed !== '') {
-        elements.push(
-          <blockquote key={`blockquote-${index}`} className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-            {blockquoteItems.map((item, i) => (
-              <p key={i}>{processText(item)}</p>
-            ))}
-          </blockquote>
-        );
-        blockquoteItems = [];
-        inBlockquote = false;
-      }
-      
-      // 리스트 처리
-      if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
-        if (!inList) {
-          inList = true;
-        }
-        listItems.push(trimmed.substring(2));
-        return;
-      } else if (inList && trimmed !== '') {
-        elements.push(
-          <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-            {listItems.map((item, i) => (
-              <li key={i}>{processText(item)}</li>
-            ))}
-          </ul>
-        );
-        listItems = [];
-        inList = false;
-      }
-      
-      // 빈 줄 처리
-      if (trimmed === '') {
-        if (inList) {
-          elements.push(
-            <ul key={`list-${index}`} className="list-disc list-inside space-y-1 text-gray-700 my-2">
-              {listItems.map((item, i) => (
-                <li key={i}>{processText(item)}</li>
-              ))}
-            </ul>
-          );
-          listItems = [];
-          inList = false;
-        }
-        if (inBlockquote) {
-          elements.push(
-            <blockquote key={`blockquote-${index}`} className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-              {blockquoteItems.map((item, i) => (
-                <p key={i}>{processText(item)}</p>
-              ))}
-            </blockquote>
-          );
-          blockquoteItems = [];
-          inBlockquote = false;
-        }
-        elements.push(<br key={`br-${index}`} />);
-        return;
-      }
-      
-      // 일반 텍스트 처리
-      const processed = processText(trimmed);
-      
-      // 링크 처리
-      const linkRegex = /\[([^\]]+)\]\(#hw-agreement\)/g;
-      const finalParts: React.ReactNode[] = [];
-      let lastIndex = 0;
-      let linkMatch;
-      
-      const textContent = trimmed;
-      while ((linkMatch = linkRegex.exec(textContent)) !== null) {
-        if (linkMatch.index > lastIndex) {
-          const beforeLink = textContent.substring(lastIndex, linkMatch.index);
-          finalParts.push(...processText(beforeLink));
-        }
-        finalParts.push(
-          <a
-            key={linkMatch.index}
-            href="#"
-            className="text-blue-600 hover:text-blue-800 underline font-semibold cursor-pointer"
-            onClick={(e) => {
-              e.preventDefault();
-              setShowAgreementModal(true);
-            }}
-          >
-            {linkMatch[1]}
-          </a>
-        );
-        lastIndex = linkMatch.index + linkMatch[0].length;
-      }
-      if (lastIndex < textContent.length) {
-        const afterLink = textContent.substring(lastIndex);
-        finalParts.push(...processText(afterLink));
-      }
-      
-      if (finalParts.length > 0) {
-        elements.push(
-          <p key={`p-${index}`} className="text-gray-700 leading-relaxed mt-2">
-            {finalParts}
-          </p>
-        );
-      }
-    });
-    
-    // 마지막 리스트/인용구 닫기
-    if (inList && listItems.length > 0) {
-      elements.push(
-        <ul key="list-final" className="list-disc list-inside space-y-1 text-gray-700 my-2">
-          {listItems.map((item, i) => (
-            <li key={i}>{processText(item)}</li>
-          ))}
-        </ul>
-      );
-    }
-    if (inBlockquote && blockquoteItems.length > 0) {
-      elements.push(
-        <blockquote key="blockquote-final" className="border-l-4 border-gray-300 pl-4 italic text-gray-600 my-4">
-          {blockquoteItems.map((item, i) => (
-            <p key={i}>{processText(item)}</p>
-          ))}
-        </blockquote>
-      );
-    }
-    
-    return elements;
-  };
-
-
   const handleAgree = () => {
     setIsAgreeing(true);
     setCursorBlocked(true);
@@ -337,7 +64,7 @@ export default function NoticeDetailPage() {
     // 2초 후 실제 동의 처리
     setTimeout(() => {
       agreeToHardWorker();
-      
+
       // 동의 후 로그 출력
       setTimeout(() => {
         console.log("%c[HARD-WORKER]", "color: red; font-weight: bold");
@@ -351,7 +78,7 @@ export default function NoticeDetailPage() {
 
       // 모달 닫기
       setShowAgreementModal(false);
-      
+
       // 공지 목록으로 이동
       setTimeout(() => {
         router.push("/notices");
@@ -378,7 +105,7 @@ export default function NoticeDetailPage() {
     return (
       <div className="min-h-screen bg-gray-50">
         <Navigation />
-        
+
         <main className="max-w-4xl mx-auto px-6 py-8">
           <Link
             href="/notices"
@@ -435,7 +162,7 @@ export default function NoticeDetailPage() {
                     본인은 HARD-WORKER 프로젝트 참여를 통해 아래 항목의 정보가{" "}
                     <strong>수집·분석·가공·보관</strong>될 수 있음에 동의합니다.
                   </p>
-                  
+
                   <h3 className="font-semibold mt-4 mb-2">2-1. 업무 관련 정보</h3>
                   <ul className="list-disc list-inside space-y-1 text-gray-700">
                     <li>근무 시간대 및 활동 패턴</li>
@@ -590,7 +317,7 @@ export default function NoticeDetailPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Navigation />
-      
+
       <main className="max-w-4xl mx-auto px-6 py-8">
         <Link
           href="/notices"
@@ -619,19 +346,22 @@ export default function NoticeDetailPage() {
           </CardHeader>
           <CardContent className="prose max-w-none">
             <Separator className="my-6" />
-            <div className="leading-relaxed text-gray-700">
-              {renderMarkdownContent(notice.content)}
+            <div className="leading-relaxed">
+              <MarkdownRenderer
+                  content={notice.content}
+                  onAgreementClick={() => setShowAgreementModal(true)}
+              />
             </div>
           </CardContent>
         </Card>
 
         {/* 동의서 팝업 모달 */}
         {showAgreementModal && (
-          <div 
+          <div
             className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
             onClick={() => setShowAgreementModal(false)}
           >
-            <div 
+            <div
               className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
@@ -690,7 +420,7 @@ export default function NoticeDetailPage() {
                         본인은 HARD-WORKER 프로젝트 참여를 통해 아래 항목의 정보가{" "}
                         <strong>수집·분석·가공·보관</strong>될 수 있음에 동의합니다.
                       </p>
-                      
+
                       <h3 className="font-semibold mt-4 mb-2">2-1. 업무 관련 정보</h3>
                       <ul className="list-disc list-inside space-y-1 text-gray-700">
                         <li>근무 시간대 및 활동 패턴</li>
