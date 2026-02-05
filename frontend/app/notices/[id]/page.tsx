@@ -13,6 +13,111 @@ import { useChapter } from "@/hooks/useChapter";
 import { getNotices } from "@/lib/notices";
 import {MarkdownRenderer} from "@/components/MarkDownRenderer";
 
+// 서버실 이용 가이드 전용 컴포넌트 (AI 삭제 효과)
+function ServerRoomGuideContent({ 
+  content, 
+  deletedSections 
+}: { 
+  content: string; 
+  deletedSections: Set<number> 
+}) {
+  const lines = content.split('\n');
+  const processedContent: string[] = [];
+  let currentSection = 0;
+  let inSection4 = false;
+  let inSection2 = false;
+  let inSection5 = false;
+  let section4Deleted = false;
+  let section2PartDeleted = false;
+  let section5PartDeleted = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    
+    // 섹션 번호 감지
+    if (line.match(/^(\d+)\./)) {
+      const match = line.match(/^(\d+)\./);
+      if (match) {
+        currentSection = parseInt(match[1]);
+        inSection4 = currentSection === 4;
+        inSection2 = currentSection === 2;
+        inSection5 = currentSection === 5;
+        if (currentSection > 4) inSection4 = false;
+        if (currentSection > 2 && currentSection < 4) inSection2 = false;
+        if (currentSection > 5) inSection5 = false;
+      }
+    }
+
+    // 섹션 4 전체 삭제
+    if (deletedSections.has(4) && inSection4) {
+      if (line.trim() === '4. 중요 운영 기준') {
+        processedContent.push(line);
+        processedContent.push('');
+        processedContent.push('(본 항목은 내부 정책 위반으로 삭제되었습니다)');
+        processedContent.push('(해당 기준은 더 이상 공개되지 않습니다)');
+        section4Deleted = true;
+        // 다음 섹션까지 건너뛰기
+        while (i < lines.length - 1 && !lines[i + 1].match(/^(\d+)\./)) {
+          i++;
+        }
+        continue;
+      }
+    }
+    // 섹션 2 일부 삭제 (통로 관련 부분)
+    else if (deletedSections.has(2) && inSection2) {
+      if (line.includes('통로가 이전보다 좁아 보일 경우')) {
+        processedContent.push('(이 항목은 시스템에 의해 삭제되었습니다)');
+        section2PartDeleted = true;
+        // 관련 라인들 건너뛰기
+        while (i < lines.length - 1 && 
+               (lines[i + 1].includes('정상적인 현상입니다') || 
+                lines[i + 1].includes('뒤를 돌아보지 마십시오') ||
+                lines[i + 1].trim() === '')) {
+          i++;
+        }
+        continue;
+      }
+    }
+    // 섹션 5 일부 삭제 (비상 호출 관련 부분)
+    else if (deletedSections.has(5) && inSection5) {
+      if (line.includes('비상 호출 장치는')) {
+        processedContent.push('(이 항목은 시스템에 의해 삭제되었습니다)');
+        section5PartDeleted = true;
+        // 관련 라인들 건너뛰기
+        while (i < lines.length - 1 && 
+               (lines[i + 1].includes('이미 작동 중일 수 있습니다') || 
+                lines[i + 1].includes('누르지 않아도') ||
+                lines[i + 1].includes('호출은 완료됩니다') ||
+                lines[i + 1].trim() === '')) {
+          i++;
+        }
+        continue;
+      }
+    }
+    
+    processedContent.push(line);
+  }
+
+  // 마크다운으로 렌더링
+  const finalContent = processedContent.join('\n');
+  
+  return (
+    <div>
+      <MarkdownRenderer
+        content={finalContent}
+        onAgreementClick={() => {}}
+      />
+      {(deletedSections.has(4) || deletedSections.has(2) || deletedSections.has(5)) && (
+        <div className="mt-6 p-4 bg-yellow-50 border-l-4 border-yellow-400">
+          <p className="text-sm text-yellow-800 italic">
+            ⚠️ 본 문서의 일부 내용은 시스템 정책에 따라 자동으로 삭제되었습니다.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function NoticeDetailPage() {
   const router = useRouter();
   const params = useParams();
@@ -24,6 +129,8 @@ export default function NoticeDetailPage() {
   const [showAgreementWarning, setShowAgreementWarning] = useState(false);
   const [cursorBlocked, setCursorBlocked] = useState(false);
   const [showAgreementModal, setShowAgreementModal] = useState(false);
+  const [deletedSections, setDeletedSections] = useState<Set<number>>(new Set());
+  const [readStartTime, setReadStartTime] = useState<number | null>(null);
 
   useEffect(() => {
     const user = sessionStorage.getItem("user");
@@ -40,6 +147,11 @@ export default function NoticeDetailPage() {
       // 이미 같은 공지가 설정되어 있으면 업데이트 안함
       if (!notice || notice.id !== foundNotice.id) {
         setNotice(foundNotice);
+        // 서버실 이용 가이드인 경우 삭제 효과 초기화
+        if (foundNotice.id === "server-room-guide") {
+          setReadStartTime(Date.now());
+          setDeletedSections(new Set());
+        }
         // unreadable이 아닌 경우에만 읽음 처리
         if (!foundNotice.unreadable) {
           trackNoticeRead();
@@ -50,6 +162,35 @@ export default function NoticeDetailPage() {
       setNotice(null);
     }
   }, [id, gameState.playerActions.agreedToHardWorker, gameState.currentChapter, gameState.playerActions.readNotices]);
+
+  // 서버실 이용 가이드의 AI 삭제 효과
+  useEffect(() => {
+    if (notice?.id === "server-room-guide" && readStartTime) {
+      const cleanupFunctions: (() => void)[] = [];
+      
+      const intervals = [
+        { time: 8000, section: 4 }, // 8초 후 4번 항목 삭제
+        { time: 15000, section: 2 }, // 15초 후 2번 항목 일부 삭제
+        { time: 22000, section: 5 }, // 22초 후 5번 항목 일부 삭제
+      ];
+
+      intervals.forEach(({ time, section }) => {
+        const timer = setTimeout(() => {
+          setDeletedSections((prev) => {
+            const newSet = new Set(prev);
+            newSet.add(section);
+            return newSet;
+          });
+        }, time);
+        
+        cleanupFunctions.push(() => clearTimeout(timer));
+      });
+
+      return () => {
+        cleanupFunctions.forEach(cleanup => cleanup());
+      };
+    }
+  }, [notice?.id, readStartTime]);
 
   const handleAgree = () => {
     setIsAgreeing(true);
@@ -347,10 +488,17 @@ export default function NoticeDetailPage() {
           <CardContent className="prose max-w-none">
             <Separator className="my-6" />
             <div className="leading-relaxed">
-              <MarkdownRenderer
+              {notice.id === "server-room-guide" ? (
+                <ServerRoomGuideContent 
+                  content={notice.content} 
+                  deletedSections={deletedSections}
+                />
+              ) : (
+                <MarkdownRenderer
                   content={notice.content}
                   onAgreementClick={() => setShowAgreementModal(true)}
-              />
+                />
+              )}
             </div>
           </CardContent>
         </Card>

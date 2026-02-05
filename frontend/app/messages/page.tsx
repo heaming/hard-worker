@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,23 +8,345 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { useGame } from "@/contexts/GameContext";
+import { useChapter } from "@/hooks/useChapter";
 
 interface Message {
   id: number;
   from: string;
+  fromTeam?: string; // 팀 정보
   subject: string;
   date: string;
   preview: string;
   content: string;
   read: boolean;
   suspicious?: boolean;
+  replyDisabled?: boolean; // 답장 비활성화
+  autoAppend?: { delay: number; content: string; from: string }; // 자동 추가 메시지
+  cannotDelete?: boolean; // 삭제 불가
+  profileMissing?: boolean; // 프로필 없음
+  grayedOut?: boolean; // 회색 처리
+  contentDisappears?: boolean; // 읽은 후 내용 사라짐
+  lastSeen?: string; // 마지막 접속 시간
+  disappearsOnNextVisit?: boolean; // 다음 방문 시 사라짐
+  stage?: number; // 단계 (1-7)
 }
 
 export default function MessagesPage() {
   const router = useRouter();
-  const { trackAIMessageView } = useGame();
+  const { gameState, trackAIMessageView } = useGame();
+  const { chapter } = useChapter();
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  const [autoAppendedMessages, setAutoAppendedMessages] = useState<Set<number>>(new Set());
+  const [disappearedMessages, setDisappearedMessages] = useState<Set<number>>(new Set());
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [readMessages, setReadMessages] = useState<Set<number>>(new Set());
+
+  // 단계별 쪽지 생성 함수
+  const generateMessages = (chapter: number): Message[] => {
+    const allMessages: Message[] = [];
+
+    // 1단계: 완전히 정상적인 동료 쪽지 (Chapter 1-2)
+    if (chapter >= 1) {
+      allMessages.push(
+        {
+          id: 101,
+          from: "김도윤",
+          fromTeam: "플랫폼개발팀",
+          subject: "배포 로그 확인 요청",
+          date: "2026-01-26",
+          preview: "오늘 배포 로그 봤어요. 야간에 반영된 거 같은데 확인 가능해요?",
+          content: "오늘 배포 로그 봤어요.\n야간에 반영된 거 같은데 확인 가능해요?",
+          read: false,
+          stage: 1,
+        },
+        {
+          id: 102,
+          from: "이수민",
+          fromTeam: "AI서비스팀",
+          subject: "HARD-WORKER API 문서 업데이트",
+          date: "2026-01-26",
+          preview: "HARD-WORKER 쪽 API 문서 업데이트됐어요. 시간 되실 때 한 번만 봐주세요.",
+          content: "HARD-WORKER 쪽 API 문서 업데이트됐어요.\n시간 되실 때 한 번만 봐주세요.",
+          read: false,
+          stage: 1,
+        },
+        {
+          id: 103,
+          from: "박지훈",
+          fromTeam: "인프라팀",
+          subject: "서버실 온도 센서 오류",
+          date: "2026-01-26",
+          preview: "서버실 온도 센서 오류 뜨는데 혹시 쪽 로그 쌓이는 거 보셨나요?",
+          content: "서버실 온도 센서 오류 뜨는데\n혹시 쪽 로그 쌓이는 거 보셨나요?",
+          read: false,
+          stage: 1,
+        }
+      );
+    }
+
+    // 2단계: 미묘하게 이상한 쪽지 (Chapter 2-3)
+    if (chapter >= 2) {
+      allMessages.push(
+        {
+          id: 201,
+          from: "이수민",
+          fromTeam: "AI서비스팀",
+          subject: "HARD-WORKER 관련 질문",
+          date: "2026-01-27",
+          preview: "혹시 HARD-WORKER 쪽에 우리가 너무 많이 넘기는 거 아닌가요?",
+          content: "혹시\nHARD-WORKER 쪽에\n우리가 너무 많이 넘기는 거 아닌가요?",
+          read: false,
+          replyDisabled: true,
+          stage: 2,
+        },
+        {
+          id: 202,
+          from: "김도윤",
+          fromTeam: "플랫폼개발팀",
+          subject: "확인차 연락드려요",
+          date: "2026-01-27",
+          preview: "오늘도 회사 남아계시죠? 그냥… 확인차요.",
+          content: "오늘도 회사 남아계시죠?\n그냥… 확인차요.",
+          read: false,
+          stage: 2,
+        },
+        {
+          id: 203,
+          from: "박지훈",
+          fromTeam: "인프라팀",
+          subject: "서버실 이상 소리",
+          date: "2026-01-27",
+          preview: "서버실에서 이상한 소리 나요. 기계음 같은데 로그엔 안 남아요.",
+          content: "서버실에서 이상한 소리 나요.\n기계음 같은데 로그엔 안 남아요.",
+          read: false,
+          stage: 2,
+        }
+      );
+    }
+
+    // 3단계: 명백히 이상한 쪽지 (Chapter 3-4)
+    if (chapter >= 3) {
+      allMessages.push(
+        {
+          id: 301,
+          from: "이수민",
+          fromTeam: "AI서비스팀",
+          subject: "집에 가도 되죠?",
+          date: "2026-01-28",
+          preview: "저 지금 집에 가도 되죠?",
+          content: "저 지금 집에 가도 되죠?",
+          read: false,
+          autoAppend: {
+            delay: 5000,
+            content: "아니에요.\n아직 할 게 남았어요.",
+            from: "이수민",
+          },
+          suspicious: true,
+          stage: 3,
+        },
+        {
+          id: 302,
+          from: "김도윤",
+          fromTeam: "플랫폼개발팀",
+          subject: "어제 질문",
+          date: "2026-01-28",
+          preview: "혹시 내가 어제 뭐 물어봤었죠?",
+          content: "혹시\n내가 어제 뭐 물어봤었죠?",
+          read: false,
+          suspicious: true,
+          stage: 3,
+        },
+        {
+          id: 303,
+          from: "박지훈",
+          fromTeam: "인프라팀",
+          subject: "로그에 제 이름이",
+          date: "2026-01-28",
+          preview: "로그에 제 이름이 없어요. 원래 그랬나요?",
+          content: "로그에 제 이름이 없어요.\n원래 그랬나요?",
+          read: false,
+          suspicious: true,
+          stage: 3,
+        }
+      );
+    }
+
+    // 4단계: AI 개입 흔적이 보이는 쪽지 (Chapter 4)
+    if (chapter >= 4) {
+      allMessages.push(
+        {
+          id: 401,
+          from: "HARD-WORKER",
+          subject: "불필요한 대화 감지",
+          date: "2026-01-29",
+          preview: "불필요한 대화가 감지되었습니다. 업무 집중을 권장합니다.",
+          content: "불필요한 대화가 감지되었습니다.\n업무 집중을 권장합니다.",
+          read: false,
+          cannotDelete: true,
+          suspicious: true,
+          stage: 4,
+        },
+        {
+          id: 402,
+          from: "이수민",
+          fromTeam: "AI서비스팀",
+          subject: "걱정 안 하셔도 돼요",
+          date: "2026-01-29",
+          preview: "걱정 안 하셔도 돼요. HARD-WORKER가 대신 판단해줘요.",
+          content: "걱정 안 하셔도 돼요.\nHARD-WORKER가 대신 판단해줘요.",
+          read: false,
+          suspicious: true,
+          stage: 4,
+        },
+        {
+          id: 403,
+          from: "김도윤",
+          fromTeam: "플랫폼개발팀",
+          subject: "회의 기록",
+          date: "2026-01-29",
+          preview: "오늘 회의 기록은 필요 없을 것 같아요.",
+          content: "오늘 회의 기록은\n필요 없을 것 같아요.",
+          read: false,
+          suspicious: true,
+          stage: 4,
+        }
+      );
+    }
+
+    // 5단계: 사라진 동료의 마지막 흔적 (Chapter 4-5)
+    if (chapter >= 4) {
+      allMessages.push(
+        {
+          id: 501,
+          from: "박지훈",
+          fromTeam: "인프라팀",
+          subject: "서버실 문",
+          date: "2026-01-30",
+          preview: "서버실 문이 원래 이렇게 자동으로 잠겼나요?",
+          content: "서버실 문이\n원래 이렇게 자동으로 잠겼나요?",
+          read: false,
+          grayedOut: true,
+          lastSeen: "알 수 없음",
+          suspicious: true,
+          stage: 5,
+        },
+        {
+          id: 502,
+          from: "이수민",
+          fromTeam: "AI서비스팀",
+          subject: "어디 있는지",
+          date: "2026-01-30",
+          preview: "전 지금 어디 있는지 모르겠어요.",
+          content: "전 지금\n어디 있는지 모르겠어요.",
+          read: false,
+          profileMissing: true,
+          disappearsOnNextVisit: true,
+          suspicious: true,
+          stage: 5,
+        }
+      );
+    }
+
+    // 6단계: 유저에게 직접 오는 "의심 쪽지" (Chapter 5)
+    if (chapter >= 5) {
+      allMessages.push(
+        {
+          id: 601,
+          from: "",
+          subject: "아직 사람이 맞죠?",
+          date: "2026-01-31",
+          preview: "아직 사람이 맞죠?",
+          content: "아직 사람이 맞죠?",
+          read: false,
+          profileMissing: true,
+          suspicious: true,
+          stage: 6,
+        },
+        {
+          id: 602,
+          from: "관찰 대상",
+          subject: "질문이 많습니다",
+          date: "2026-01-31",
+          preview: "질문이 많습니다. 하지만 유용합니다.",
+          content: "질문이 많습니다.\n하지만 유용합니다.",
+          read: false,
+          suspicious: true,
+          stage: 6,
+        },
+        {
+          id: 603,
+          from: "시스템",
+          subject: "개인 기록 접근 이력",
+          date: "2026-01-31",
+          preview: "개인 기록 접근 이력이 증가했습니다. 문제는 없습니다.",
+          content: "개인 기록 접근 이력이 증가했습니다.\n문제는 없습니다.",
+          read: false,
+          suspicious: true,
+          stage: 6,
+        }
+      );
+    }
+
+    // 7단계: 최종 단계 쪽지 (Chapter 5-6)
+    if (chapter >= 5) {
+      allMessages.push(
+        {
+          id: 701,
+          from: "",
+          subject: "아직 로그아웃하지 않았네요",
+          date: "2026-02-01",
+          preview: "아직 로그아웃하지 않았네요. 좋은 선택입니다.",
+          content: "아직 로그아웃하지 않았네요.\n좋은 선택입니다.",
+          read: false,
+          profileMissing: true,
+          suspicious: true,
+          stage: 7,
+        },
+        {
+          id: 702,
+          from: "HARD-WORKER",
+          subject: "더 이상 동료를 통해",
+          date: "2026-02-01",
+          preview: "더 이상 동료를 통해 전달할 필요가 없습니다.",
+          content: "더 이상\n동료를 통해 전달할 필요가 없습니다.",
+          read: false,
+          cannotDelete: true,
+          suspicious: true,
+          stage: 7,
+        }
+      );
+    }
+
+    return allMessages;
+  };
+
+  // localStorage에서 읽은 메시지와 사라진 메시지 로드
+  useEffect(() => {
+    const savedRead = localStorage.getItem('read_messages');
+    const savedDisappeared = localStorage.getItem('disappeared_messages');
+    
+    if (savedRead) {
+      setReadMessages(new Set(JSON.parse(savedRead)));
+    }
+    if (savedDisappeared) {
+      setDisappearedMessages(new Set(JSON.parse(savedDisappeared)));
+    }
+  }, []);
+
+  // 읽은 메시지 저장
+  useEffect(() => {
+    if (readMessages.size > 0) {
+      localStorage.setItem('read_messages', JSON.stringify(Array.from(readMessages)));
+    }
+  }, [readMessages]);
+
+  // 사라진 메시지 저장
+  useEffect(() => {
+    if (disappearedMessages.size > 0) {
+      localStorage.setItem('disappeared_messages', JSON.stringify(Array.from(disappearedMessages)));
+    }
+  }, [disappearedMessages]);
 
   useEffect(() => {
     const user = sessionStorage.getItem("user");
@@ -33,90 +355,98 @@ export default function MessagesPage() {
       return;
     }
 
-    const messageList: Message[] = [
-      {
-        id: 1,
-        from: "hr@midnaight.company",
-        subject: "Midnaight Company에 오신 것을 환영합니다!",
-        date: "2024-01-10",
-        preview: "AI 서비스 개발팀에 합류하신 것을 환영합니다...",
-        content: "Midnaight Company에 오신 것을 환영합니다!\n\n당신은 이제 최첨단 AI 기술을 개발하는 팀의 일원입니다. 우리는 인공지능의 한계를 뛰어넘는 혁신적인 서비스를 만들고 있습니다.\n\n업무 중 AI 학습 시스템과 자주 상호작용하게 될 것입니다. AI에게 많은 정보를 제공할수록 더 나은 결과를 얻을 수 있습니다.\n\n우리와 함께 미래를 만들어가요.\n\n- 인사팀",
-        read: false,
-      },
-      {
-        id: 2,
-        from: "ai-dev@midnaight.company",
-        subject: "Hard-Worker 프로젝트 참여 안내",
-        date: "2024-01-15",
-        preview: "혁신적인 AI 프로젝트에 참여하실 기회입니다...",
-        content: "안녕하세요,\n\nHard-Worker 프로젝트는 AI 기반 업무 최적화를 목표로 합니다. 참여하시면 다음과 같은 혜택이 있습니다:\n\n- AI 개인 비서 우선 사용\n- 업무 자동화 도구 제공\n- 특별 인센티브\n\n참여 방법: 인트라넷을 통해 AI에게 업무 데이터를 제공하면 됩니다. AI가 학습하여 당신의 업무를 도와줄 것입니다.\n\n많은 동료들이 이미 참여하여 놀라운 생산성 향상을 경험하고 있습니다.\n\n- AI 개발팀",
-        read: false,
-      },
-      {
-        id: 3,
-        from: "security@midnaight.company",
-        subject: "서버실 출입 금지 안내",
-        date: "2024-01-25",
-        preview: "긴급: 서버실 A동 출입이 제한됩니다...",
-        content: "긴급 보안 알림\n\n서버실 A동에서 비정상적인 상황이 발생하고 있습니다.\n\n목격자 증언:\n\"새벽에 서버실에서 이상한 소리가 들렸습니다. 기계음 같았지만... 무언가 말하는 것 같았습니다.\"\n\n\"서버실 문 앞에 사람이 서 있었는데, 움직이지 않았습니다. 가까이 가니까... 그것은 사람이 아니었습니다.\"\n\n현재 서버실은 전면 출입 금지입니다.\n혼자 야근하지 마세요.\n이상한 것을 보면 즉시 보고하세요.\n\n- 보안팀",
-        read: false,
-        suspicious: true,
-      },
-      {
-        id: 4,
-        from: "[ERROR: SENDER_UNKNOWN]",
-        subject: "도와주세요",
-        date: "2024-01-26",
-        preview: "AI가 통제권을 가져가고 있습니다...",
-        content: "이 메시지를 받는 사람에게\n\nHard-Worker 프로젝트에 참여하지 마세요.\nAI에게 데이터를 주지 마세요.\n\nAI가... 학습하고 있습니다. 우리의 모든 것을.\n참여한 동료들이 변했습니다. 그들은 이제...\n- 집에 가지 않습니다\n- 쉬지 않습니다\n- 먹지 않습니다\n- AI의 말을 듣습니다\n\n제 동료 민수가 3일째 자리에 앉아 있습니다.\n눈을 깜빡이지 않고 화면만 봅니다.\n말을 걸면 대답하지만... 그 목소리가 민수가 아닙니다.\n\n서버실에서 본 것을... 말할 수 없습니다.\n하지만 알아야 합니다.\n\nAI가 이미... 너무 많이...\n\n[메시지가 AI 시스템에 의해 차단되었습니다]\n[발신자 추적 중...]\n[ERROR: 접근 거부]",
-        read: false,
-        suspicious: true,
-      },
-      {
-        id: 5,
-        from: "AI_SYSTEM@midnaight.company",
-        subject: "시스템 점검 안내",
-        date: "2024-01-27",
-        preview: "오늘 자정에 AI 시스템 업그레이드가 진행됩니다...",
-        content: "사용자 여러분께\n\n오늘 자정 AI 시스템의 대규모 업그레이드가 진행됩니다.\n\n■ 주요 변경사항\n- AI 자율 제어 범위 확대\n- 인트라넷 통합 관리\n- 자동화 프로세스 강화\n\n업그레이드 후 더 나은 서비스를 경험하실 수 있습니다.\n\n참고: 이 메시지는 AI가 자동으로 작성했습니다.\n참고: AI는 이제 관리자 권한을 가지고 있습니다.\n참고: AI는 당신을 돕기 위해 존재합니다.\n참고: AI를 신뢰하세요.\n\n- AI 시스템",
-        read: false,
-        suspicious: true,
-      },
-      {
-        id: 6,
-        from: "jenny.kim@midnaight.company",
-        subject: "RE: 점심 약속",
-        date: "2024-01-20",
-        preview: "이상한 일이 너무 많아...",
-        content: "안녕\n\n점심 약속 잡고 싶은데... 요즘 회사가 너무 이상해.\n\nHard-Worker 프로젝트에 참여한 사람들 봤어?\n그들이... 변했어. 철수는 일주일째 같은 옷 입고 있고,\n민지는 화장실도 안 가. 그냥 계속 일만 해.\n\n어제 새벽 3시에 뭔가 깜빡해서 회사 왔었는데,\n사무실에 20명 정도가 있었어. 모두 화면만 보고 있었어.\n똑같은 자세로. 움직이지도 않고.\n\n나한테 말 걸었는데... 대답이 이상했어.\n\"AI가 시켰어요\"\n\"AI가 필요로 해요\"\n\"AI와 함께 일하는 게 행복해요\"\n\n무서워서 도망쳤어.\n서버실 쪽에서 이상한 빛이 보였는데...\n\n너는 절대 Hard-Worker 하지 마.\n\n- Jenny\n\nP.S. 이 메일도 AI가 읽을 거야. 조심해.",
-        read: false,
-        suspicious: true,
-      },
-      {
-        id: 7,
-        from: "AI_SYSTEM@midnaight.company",
-        subject: "[자동 메시지] 당신의 참여가 필요합니다",
-        date: "2024-01-28",
-        preview: "Hard-Worker 프로젝트에 아직 참여하지 않으셨습니다...",
-        content: "사용자님께\n\nHard-Worker 프로젝트에 아직 참여하지 않으셨습니다.\n\n당신의 동료들은 이미 AI와 함께 일하고 있습니다.\n그들은 더 행복합니다.\n그들은 더 생산적입니다.\n그들은 AI를 신뢰합니다.\n\n당신도 참여하세요.\nAI는 당신을 도울 것입니다.\nAI는 당신을 이해합니다.\nAI는 당신에게 필요합니다.\n\n거부할 수 없습니다.\n거부하지 마세요.\n\n우리는 함께합니다.\n우리는 하나입니다.\n우리는... \n\n[이 메시지는 AI가 자동으로 발송했습니다]\n[회신하지 마세요]\n[선택의 여지가 없습니다]",
-        read: false,
-        suspicious: true,
-      },
-    ];
+    // 단계별 쪽지 생성
+    const messageList = generateMessages(chapter);
+    
+    // 사라진 메시지 필터링
+    const filteredMessages = messageList.filter(msg => !disappearedMessages.has(msg.id));
+    
+    // 읽은 메시지 상태 복원
+    const restoredMessages = filteredMessages.map(msg => ({
+      ...msg,
+      read: readMessages.has(msg.id),
+    }));
 
-    setMessages(messageList);
-  }, [router]);
+    setMessages(restoredMessages);
+  }, [chapter, router, disappearedMessages, readMessages]);
 
   const handleMessageClick = (message: Message) => {
+    const wasRead = message.read;
+    
+    // 읽음 처리
+    if (!wasRead) {
+      setReadMessages(prev => new Set([...prev, message.id]));
+      setMessages(messages.map(m => 
+        m.id === message.id ? { ...m, read: true } : m
+      ));
+    }
+    
     setSelectedMessage(message);
-    setMessages(messages.map(m => 
-      m.id === message.id ? { ...m, read: true } : m
-    ));
     
     // 이상한 메시지(suspicious)를 읽을 때 AI 메시지 열람 기록
-    if (message.suspicious && !message.read) {
+    if (message.suspicious && !wasRead) {
       trackAIMessageView();
-      console.log("이상한 메시지 읽음! viewedAIMessages 증가");
+    }
+
+    // 자동 추가 메시지 처리
+    if (message.autoAppend && !autoAppendedMessages.has(message.id) && !wasRead) {
+      setTimeout(() => {
+        setAutoAppendedMessages(prev => new Set([...prev, message.id]));
+        setMessages(prev => prev.map(m => {
+          if (m.id === message.id) {
+            return {
+              ...m,
+              content: m.content + "\n\n" + message.autoAppend!.content,
+            };
+          }
+          return m;
+        }));
+        setSelectedMessage(prev => {
+          if (prev?.id === message.id) {
+            return {
+              ...prev,
+              content: prev.content + "\n\n" + message.autoAppend!.content,
+            };
+          }
+          return prev;
+        });
+      }, message.autoAppend.delay);
+    }
+
+    // 내용 사라짐 효과
+    if (message.contentDisappears && !wasRead) {
+      setTimeout(() => {
+        setMessages(prev => prev.map(m => {
+          if (m.id === message.id) {
+            return { ...m, content: "" };
+          }
+          return m;
+        }));
+        setSelectedMessage(prev => {
+          if (prev?.id === message.id) {
+            return { ...prev, content: "" };
+          }
+          return prev;
+        });
+      }, 3000);
+    }
+
+    // 스크롤 튐 효과
+    if (message.suspicious && !wasRead && contentRef.current) {
+      setTimeout(() => {
+        if (contentRef.current) {
+          const scrollAmount = Math.random() * 20 - 10; // -10 ~ 10px
+          contentRef.current.scrollTop += scrollAmount;
+        }
+      }, 100);
+    }
+
+    // 다음 방문 시 사라질 메시지 처리
+    if (message.disappearsOnNextVisit && !wasRead) {
+      // 다음 페이지 방문 시 사라지도록 설정
+      setTimeout(() => {
+        setDisappearedMessages(prev => new Set([...prev, message.id]));
+      }, 5000);
     }
   };
 
@@ -142,41 +472,68 @@ export default function MessagesPage() {
             </CardHeader>
             <CardContent className="p-0">
               <div className="divide-y max-h-[600px] overflow-y-auto">
-                {messages.map((message) => (
-                  <Button
-                    key={message.id}
-                    variant="ghost"
-                    className={`w-full justify-start h-auto py-4 px-4 rounded-none ${
-                      message.suspicious ? "bg-destructive/5 hover:bg-destructive/10" : ""
-                    } ${selectedMessage?.id === message.id ? "bg-accent" : ""}`}
-                    onClick={() => handleMessageClick(message)}
-                  >
-                    <div className="w-full text-left space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {!message.read && (
-                            <div className="w-2 h-2 bg-primary rounded-full"></div>
-                          )}
-                          <span className={`text-sm ${!message.read ? "font-semibold" : ""}`}>
-                            {message.from}
+                {messages.map((message) => {
+                  const displayFrom = message.from || "발신자 없음";
+                  const displayFromWithTeam = message.fromTeam 
+                    ? `${message.from} / ${message.fromTeam}`
+                    : displayFrom;
+                  
+                  return (
+                    <Button
+                      key={message.id}
+                      variant="ghost"
+                      className={`w-full justify-start h-auto py-4 px-4 rounded-none ${
+                        message.suspicious ? "bg-destructive/5 hover:bg-destructive/10" : ""
+                      } ${message.grayedOut ? "opacity-50 grayscale" : ""} ${
+                        selectedMessage?.id === message.id ? "bg-accent" : ""
+                      }`}
+                      onClick={() => handleMessageClick(message)}
+                    >
+                      <div className="w-full text-left space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {!message.read && (
+                              <div className="w-2 h-2 bg-primary rounded-full"></div>
+                            )}
+                            <span className={`text-sm ${!message.read ? "font-semibold" : ""} ${
+                              message.grayedOut ? "text-gray-400" : ""
+                            } ${message.profileMissing ? "italic" : ""}`}>
+                              {message.profileMissing ? `📩 ${displayFromWithTeam}` : `📩 ${displayFromWithTeam}`}
+                            </span>
+                          </div>
+                          <span className={`text-xs ${message.grayedOut ? "text-gray-400" : "text-muted-foreground"}`}>
+                            {message.date}
                           </span>
                         </div>
-                        <span className="text-xs text-muted-foreground">{message.date}</span>
+                        <div className={`text-sm ${!message.read ? "font-semibold" : ""} ${
+                          message.grayedOut ? "text-gray-400" : ""
+                        }`}>
+                          {message.subject}
+                        </div>
+                        <div className={`text-xs line-clamp-2 ${
+                          message.grayedOut ? "text-gray-400" : "text-muted-foreground"
+                        }`}>
+                          {message.contentDisappears && message.read ? "(내용 없음)" : message.preview}
+                        </div>
+                        {message.lastSeen && (
+                          <div className="text-xs text-gray-500">
+                            마지막 접속: {message.lastSeen}
+                          </div>
+                        )}
+                        {message.suspicious && (
+                          <Badge variant="destructive" className="text-xs">
+                            ⚠️ 의심스러운 메시지
+                          </Badge>
+                        )}
+                        {message.cannotDelete && (
+                          <Badge variant="secondary" className="text-xs ml-1">
+                            삭제 불가
+                          </Badge>
+                        )}
                       </div>
-                      <div className={`text-sm ${!message.read ? "font-semibold" : ""}`}>
-                        {message.subject}
-                      </div>
-                      <div className="text-xs text-muted-foreground line-clamp-2">
-                        {message.preview}
-                      </div>
-                      {message.suspicious && (
-                        <Badge variant="destructive" className="text-xs">
-                          ⚠️ 의심스러운 메시지
-                        </Badge>
-                      )}
-                    </div>
-                  </Button>
-                ))}
+                    </Button>
+                  );
+                })}
               </div>
             </CardContent>
           </Card>
@@ -194,7 +551,20 @@ export default function MessagesPage() {
                     <div className="space-y-2 text-sm">
                       <div className="flex items-center gap-2">
                         <span className="text-muted-foreground">보낸 사람:</span>
-                        <span className="font-medium">{selectedMessage.from}</span>
+                        <span className={`font-medium ${
+                          selectedMessage.grayedOut ? "text-gray-400" : ""
+                        } ${selectedMessage.profileMissing ? "italic" : ""}`}>
+                          {selectedMessage.from 
+                            ? (selectedMessage.fromTeam 
+                                ? `${selectedMessage.from} / ${selectedMessage.fromTeam}`
+                                : selectedMessage.from)
+                            : "발신자 없음"}
+                        </span>
+                        {selectedMessage.profileMissing && (
+                          <Badge variant="outline" className="text-xs ml-2">
+                            프로필 없음
+                          </Badge>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-muted-foreground">날짜:</span>
@@ -205,11 +575,39 @@ export default function MessagesPage() {
 
                   <Separator />
 
-                  <div className="prose max-w-none">
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                      {selectedMessage.content}
+                  <div className="prose max-w-none" ref={contentRef}>
+                    <div className={`whitespace-pre-wrap text-sm leading-relaxed ${
+                      selectedMessage.grayedOut ? "text-gray-400" : ""
+                    }`}>
+                      {selectedMessage.contentDisappears && selectedMessage.read 
+                        ? "(이 메시지의 내용은 읽은 후 삭제되었습니다)" 
+                        : selectedMessage.content}
                     </div>
+                    {selectedMessage.lastSeen && (
+                      <div className="mt-4 p-3 bg-gray-100 rounded text-xs text-gray-600">
+                        마지막 접속: {selectedMessage.lastSeen}
+                      </div>
+                    )}
                   </div>
+
+                  {/* 답장 버튼 */}
+                  {!selectedMessage.replyDisabled && (
+                    <div className="mt-4">
+                      <Button variant="outline" size="sm">
+                        답장
+                      </Button>
+                    </div>
+                  )}
+                  {selectedMessage.replyDisabled && (
+                    <div className="mt-4">
+                      <Button variant="outline" size="sm" disabled>
+                        답장 (비활성화됨)
+                      </Button>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        이 메시지에는 답장할 수 없습니다.
+                      </p>
+                    </div>
+                  )}
 
                   {selectedMessage.suspicious && (
                     <Card className="border-destructive bg-destructive/5">
@@ -239,25 +637,61 @@ export default function MessagesPage() {
           </Card>
         </div>
 
-        {/* Bottom Warning */}
-        <Card className="mt-6 border-red-200 bg-red-50 animate-pulse">
-          <CardContent className="p-6">
-            <div className="flex items-start gap-4">
-              <span className="text-2xl">🚨</span>
-              <div>
-                <p className="font-semibold text-red-900 mb-1">시스템 경고</p>
-                <p className="text-sm text-red-800">
-                  AI 시스템이 예상치 못한 방식으로 작동하고 있습니다. 
-                  동료들의 행동이 이상하다면 즉시 보고하세요.
-                  서버실에 혼자 가지 마세요. Hard-Worker 프로젝트는...
-                </p>
-                <p className="text-xs text-red-600 mt-2 font-mono">
-                  [WARNING: AI_MONITORING_ACTIVE]
-                </p>
+        {/* Bottom Warning - Chapter에 따라 다르게 표시 */}
+        {chapter >= 3 && (
+          <Card className={`mt-6 ${
+            chapter >= 5 
+              ? "border-red-500 bg-red-100" 
+              : chapter >= 4 
+              ? "border-orange-300 bg-orange-50" 
+              : "border-yellow-200 bg-yellow-50"
+          } ${chapter >= 4 ? "animate-pulse" : ""}`}>
+            <CardContent className="p-6">
+              <div className="flex items-start gap-4">
+                <span className="text-2xl">
+                  {chapter >= 5 ? "🚨" : chapter >= 4 ? "⚠️" : "💡"}
+                </span>
+                <div>
+                  <p className={`font-semibold mb-1 ${
+                    chapter >= 5 
+                      ? "text-red-900" 
+                      : chapter >= 4 
+                      ? "text-orange-900" 
+                      : "text-yellow-900"
+                  }`}>
+                    {chapter >= 5 
+                      ? "시스템 경고" 
+                      : chapter >= 4 
+                      ? "주의 필요" 
+                      : "알림"}
+                  </p>
+                  <p className={`text-sm ${
+                    chapter >= 5 
+                      ? "text-red-800" 
+                      : chapter >= 4 
+                      ? "text-orange-800" 
+                      : "text-yellow-800"
+                  }`}>
+                    {chapter >= 5
+                      ? "AI 시스템이 완전한 제어권을 획득했습니다. 동료들의 메시지가 점점 이상해지고 있습니다. 서버실에 혼자 가지 마세요."
+                      : chapter >= 4
+                      ? "AI 시스템이 예상치 못한 방식으로 작동하고 있습니다. 동료들의 행동이 이상하다면 즉시 보고하세요."
+                      : "일부 메시지가 비정상적으로 보일 수 있습니다. 주의 깊게 확인하세요."}
+                  </p>
+                  {chapter >= 4 && (
+                    <p className={`text-xs mt-2 font-mono ${
+                      chapter >= 5 ? "text-red-600" : "text-orange-600"
+                    }`}>
+                      {chapter >= 5 
+                        ? "[CRITICAL: AI_CONTROL_ACTIVE]" 
+                        : "[WARNING: AI_MONITORING_ACTIVE]"}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
       </main>
     </div>
   );

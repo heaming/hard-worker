@@ -159,7 +159,12 @@ export default function NoticesPage() {
                         {notice.nightOnly && !isNight && (
                           <span className="ml-2 text-xs text-gray-400">(야간 전용)</span>
                         )}
-                        {isUnreadable && isRead && (
+                        {notice.id === "server-room-guide" && (
+                          <span className="ml-2 text-xs text-orange-600 font-semibold">
+                            ⚠️ 일부 내용 삭제됨
+                          </span>
+                        )}
+                        {isUnreadable && isRead && notice.id !== "server-room-guide" && (
                           <span className="ml-2 text-xs text-red-500 animate-pulse">
                             (읽을 수 없음)
                           </span>
