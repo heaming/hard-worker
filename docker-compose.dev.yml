@@ -1,0 +1,86 @@
+version: '3.8'
+
+# 개발 환경용 Docker Compose
+# 사용법: docker-compose -f docker-compose.dev.yml up
+
+services:
+  # PostgreSQL 데이터베이스
+  postgres:
+    image: postgres:16-alpine
+    container_name: hard-worker-db-dev
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-hwdbu}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-heymi1i}
+      POSTGRES_DB: ${DB_DATABASE:-hard_worker_dev}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-hwdbu}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hard-worker-network
+
+  # 백엔드 서비스 (개발 모드)
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: hard-worker-backend-dev
+    environment:
+      NODE_ENV: development
+      DB_TYPE: postgres
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:-hwdbu}
+      DB_PASSWORD: ${DB_PASSWORD:-heymi1i}
+      DB_DATABASE: ${DB_DATABASE:-hard_worker_dev}
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      # 소스 코드 마운트 (핫 리로드)
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - hard-worker-network
+    restart: unless-stopped
+    command: npm run start:dev
+
+  # 프론트엔드 서비스 (개발 모드)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: hard-worker-frontend-dev
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      # 서버 사이드에서는 컨테이너 이름 사용, 클라이언트 사이드에서는 localhost 사용
+      API_URL: http://backend:3001
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      # 소스 코드 마운트 (핫 리로드)
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    networks:
+      - hard-worker-network
+    restart: unless-stopped
+    command: npm run dev
+
+volumes:
+  postgres_data_dev:
+    driver: local
+
+networks:
+  hard-worker-network:
+    driver: bridge

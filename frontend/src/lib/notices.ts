@@ -1,3 +1,5 @@
+import { fetchNotices } from './api';
+
 export interface Notice {
   id: string;
   title: string;
@@ -10,9 +12,62 @@ export interface Notice {
   showCondition?: (gameState: any) => boolean;
   nightOnly?: boolean;
   unreadable?: boolean; // 읽어도 읽음 표시 안됨
+  showConditions?: string; // JSON string
+  effects?: string; // JSON string
 }
 
+// 동기 함수 (하위 호환성 유지)
 export const getNotices = (gameState: any): Notice[] => {
+  // 이 함수는 더 이상 사용되지 않지만 하위 호환성을 위해 유지
+  // 실제로는 getNoticesAsync를 사용해야 함
+  return [];
+};
+
+// 비동기 함수 (API 호출)
+export const getNoticesAsync = async (gameState: any): Promise<Notice[]> => {
+  try {
+    const notices = await fetchNotices(gameState);
+    
+    // JSON 필드 파싱
+    return notices.map((notice: any) => {
+      const parsed: Notice = { ...notice };
+      
+      // showConditions 파싱
+      if (notice.showConditions) {
+        try {
+          parsed.showCondition = (gs: any) => {
+            const conditions = JSON.parse(notice.showConditions);
+            const { playerActions, currentChapter, startTime } = gs;
+            const now = Date.now();
+            const elapsedMinutes = (now - startTime) / 1000 / 60;
+            const hour = new Date().getHours();
+            const isNight = hour >= 22 || hour < 6;
+            
+            if (conditions.minChapter !== undefined && currentChapter < conditions.minChapter) return false;
+            if (conditions.maxChapter !== undefined && currentChapter > conditions.maxChapter) return false;
+            if (conditions.nightOnly && !isNight) return false;
+            if (conditions.requiresAgreement && !playerActions.agreedToHardWorker) return false;
+            if (conditions.elapsedMinutes !== undefined && elapsedMinutes < conditions.elapsedMinutes) return false;
+            if (conditions.readNotices !== undefined && playerActions.readNotices < conditions.readNotices) return false;
+            
+            return true;
+          };
+        } catch (e) {
+          // JSON 파싱 실패 시 항상 true
+          parsed.showCondition = () => true;
+        }
+      }
+      
+      return parsed;
+    });
+  } catch (error) {
+    console.error('Failed to fetch notices:', error);
+    return [];
+  }
+};
+
+// 레거시 함수 (하위 호환성)
+export const getNoticesLegacy = (gameState: any): Notice[] => {
   const { playerActions, currentChapter, startTime } = gameState;
   const now = Date.now();
   const elapsedMinutes = (now - startTime) / 1000 / 60;

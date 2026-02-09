@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useGame } from "@/contexts/GameContext";
 import { useChapter } from "@/hooks/useChapter";
-import { getNotices } from "@/lib/notices";
+import { getNoticesAsync } from "@/lib/notices";
 import {MarkdownRenderer} from "@/components/MarkDownRenderer";
 
 // 서버실 이용 가이드 전용 컴포넌트 (AI 삭제 효과)
@@ -140,28 +140,37 @@ export default function NoticeDetailPage() {
     }
 
     // 해당 공지 찾기
-    const notices = getNotices(gameState);
-    const foundNotice = notices.find(n => n.id === id);
+    const loadNotice = async () => {
+      try {
+        const notices = await getNoticesAsync(gameState);
+        const foundNotice = notices.find(n => n.id === id);
 
-    if (foundNotice) {
-      // 이미 같은 공지가 설정되어 있으면 업데이트 안함
-      if (!notice || notice.id !== foundNotice.id) {
-        setNotice(foundNotice);
-        // 서버실 이용 가이드인 경우 삭제 효과 초기화
-        if (foundNotice.id === "server-room-guide") {
-          setReadStartTime(Date.now());
-          setDeletedSections(new Set());
+        if (foundNotice) {
+          // 이미 같은 공지가 설정되어 있으면 업데이트 안함
+          if (!notice || notice.id !== foundNotice.id) {
+            setNotice(foundNotice);
+            // 서버실 이용 가이드인 경우 삭제 효과 초기화
+            if (foundNotice.id === "server-room-guide") {
+              setReadStartTime(Date.now());
+              setDeletedSections(new Set());
+            }
+            // unreadable이 아닌 경우에만 읽음 처리
+            if (!foundNotice.unreadable) {
+              trackNoticeRead();
+            }
+          }
+        } else if (!notice) {
+          // 공지를 찾을 수 없고 아직 notice가 설정되지 않았을 때만
+          setNotice(null);
         }
-        // unreadable이 아닌 경우에만 읽음 처리
-        if (!foundNotice.unreadable) {
-          trackNoticeRead();
-        }
+      } catch (error) {
+        console.error('Failed to load notice:', error);
+        setNotice(null);
       }
-    } else if (!notice) {
-      // 공지를 찾을 수 없고 아직 notice가 설정되지 않았을 때만
-      setNotice(null);
-    }
-  }, [id, gameState.playerActions.agreedToHardWorker, gameState.currentChapter, gameState.playerActions.readNotices]);
+    };
+
+    loadNotice();
+  }, [id, gameState.playerActions.agreedToHardWorker, gameState.currentChapter, gameState.playerActions.readNotices, gameState.startTime]);
 
   // 서버실 이용 가이드의 AI 삭제 효과
   useEffect(() => {

@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useGame } from "@/contexts/GameContext";
 import { useChapter } from "@/hooks/useChapter";
-import { getNotices, Notice } from "@/lib/notices";
+import { getNoticesAsync, Notice } from "@/lib/notices";
+import { getReadNotices, addReadNotice, updateReadNotices } from "@/lib/user-api";
 
 export default function NoticesPage() {
   const router = useRouter();
@@ -27,25 +28,55 @@ export default function NoticesPage() {
 
     trackPageVisit('/notices');
 
-    // localStorage에서 읽은 공지 목록 로드
-    const savedReads = localStorage.getItem('read_notices');
-    if (savedReads) {
-      setReadNotices(new Set(JSON.parse(savedReads)));
-    }
+    // API에서 읽은 공지 목록 로드
+    const loadReadNotices = async () => {
+      try {
+        const readNoticesSet = await getReadNotices(user);
+        setReadNotices(readNoticesSet);
+
+        // localStorage에서 마이그레이션 (한 번만)
+        const savedReads = localStorage.getItem('read_notices');
+        if (savedReads && readNoticesSet.size === 0) {
+          const localReads = new Set(JSON.parse(savedReads));
+          setReadNotices(localReads);
+          await updateReadNotices(user, Array.from(localReads));
+          localStorage.removeItem('read_notices');
+        }
+      } catch (error) {
+        console.error('Failed to load read notices:', error);
+        // localStorage fallback
+        const savedReads = localStorage.getItem('read_notices');
+        if (savedReads) {
+          setReadNotices(new Set(JSON.parse(savedReads)));
+        }
+      }
+    };
+
+    loadReadNotices();
   }, [router, trackPageVisit]);
 
   useEffect(() => {
-    // 게임 상태에 따라 동적으로 공지 생성
-    const currentNotices = getNotices(gameState);
-    // 동의서는 목록에서 제외
-    const filteredNotices = currentNotices.filter(n => n.id !== "hw-agreement");
-    // 날짜순 정렬 (최신순)
-    filteredNotices.sort((a, b) => {
-      const dateA = new Date(a.date).getTime();
-      const dateB = new Date(b.date).getTime();
-      return dateB - dateA; // 최신이 위로
-    });
-    setNotices(filteredNotices);
+    // 백엔드 API에서 공지사항 가져오기
+    const loadNotices = async () => {
+      try {
+        const currentNotices = await getNoticesAsync(gameState);
+        // 동의서는 목록에서 제외
+        const filteredNotices = currentNotices.filter(n => n.id !== "hw-agreement");
+        // 날짜순 정렬 (최신순)
+        filteredNotices.sort((a, b) => {
+          const dateA = new Date(a.date).getTime();
+          const dateB = new Date(b.date).getTime();
+          return dateB - dateA; // 최신이 위로
+        });
+        setNotices(filteredNotices);
+      } catch (error) {
+        console.error('Failed to load notices:', error);
+        // API 실패 시 빈 배열
+        setNotices([]);
+      }
+    };
+
+    loadNotices();
   }, [
     gameState.playerActions.agreedToHardWorker,
     gameState.currentChapter,
@@ -55,12 +86,19 @@ export default function NoticesPage() {
   ]);
 
   const handleNoticeClick = (noticeId: string, unreadable?: boolean) => {
+    const user = sessionStorage.getItem("user");
+    
     // unreadable이 아닌 경우에만 읽음 처리
     if (!unreadable && !readNotices.has(noticeId)) {
       const newReads = new Set(readNotices);
       newReads.add(noticeId);
       setReadNotices(newReads);
-      localStorage.setItem('read_notices', JSON.stringify(Array.from(newReads)));
+      
+      // API에 저장
+      if (user) {
+        addReadNotice(user, noticeId);
+      }
+      
       trackNoticeRead();
     }
 

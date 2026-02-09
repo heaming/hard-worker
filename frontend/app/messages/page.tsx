@@ -9,6 +9,8 @@ import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { useGame } from "@/contexts/GameContext";
 import { useChapter } from "@/hooks/useChapter";
+import { fetchMessages, markMessageAsRead } from "@/lib/api";
+import { getReadMessages, addReadMessage, updateReadMessages, getDisappearedMessages, addDisappearedMessage, updateDisappearedMessages } from "@/lib/user-api";
 
 interface Message {
   id: number;
@@ -321,31 +323,69 @@ export default function MessagesPage() {
     return allMessages;
   };
 
-  // localStorage에서 읽은 메시지와 사라진 메시지 로드
+  // API에서 읽은 메시지와 사라진 메시지 로드
   useEffect(() => {
-    const savedRead = localStorage.getItem('read_messages');
-    const savedDisappeared = localStorage.getItem('disappeared_messages');
-    
-    if (savedRead) {
-      setReadMessages(new Set(JSON.parse(savedRead)));
-    }
-    if (savedDisappeared) {
-      setDisappearedMessages(new Set(JSON.parse(savedDisappeared)));
-    }
+    const user = sessionStorage.getItem("user");
+    if (!user) return;
+
+    const loadUserData = async () => {
+      try {
+        // API에서 데이터 로드
+        const [readMsgs, disappearedMsgs] = await Promise.all([
+          getReadMessages(user),
+          getDisappearedMessages(user),
+        ]);
+        
+        setReadMessages(readMsgs);
+        setDisappearedMessages(disappearedMsgs);
+
+        // localStorage에서 마이그레이션 (한 번만)
+        const savedRead = localStorage.getItem('read_messages');
+        const savedDisappeared = localStorage.getItem('disappeared_messages');
+        
+        if (savedRead && readMsgs.size === 0) {
+          const localRead = new Set(JSON.parse(savedRead));
+          setReadMessages(localRead);
+          await updateReadMessages(user, Array.from(localRead));
+          localStorage.removeItem('read_messages');
+        }
+        
+        if (savedDisappeared && disappearedMsgs.size === 0) {
+          const localDisappeared = new Set(JSON.parse(savedDisappeared));
+          setDisappearedMessages(localDisappeared);
+          await updateDisappearedMessages(user, Array.from(localDisappeared));
+          localStorage.removeItem('disappeared_messages');
+        }
+      } catch (error) {
+        console.error('Failed to load user data:', error);
+      }
+    };
+
+    loadUserData();
   }, []);
 
-  // 읽은 메시지 저장
+  // 읽은 메시지 저장 (debounced)
   useEffect(() => {
-    if (readMessages.size > 0) {
-      localStorage.setItem('read_messages', JSON.stringify(Array.from(readMessages)));
-    }
+    const user = sessionStorage.getItem("user");
+    if (!user || readMessages.size === 0) return;
+
+    const timeoutId = setTimeout(() => {
+      updateReadMessages(user, Array.from(readMessages));
+    }, 1000); // 1초 debounce
+
+    return () => clearTimeout(timeoutId);
   }, [readMessages]);
 
-  // 사라진 메시지 저장
+  // 사라진 메시지 저장 (debounced)
   useEffect(() => {
-    if (disappearedMessages.size > 0) {
-      localStorage.setItem('disappeared_messages', JSON.stringify(Array.from(disappearedMessages)));
-    }
+    const user = sessionStorage.getItem("user");
+    if (!user || disappearedMessages.size === 0) return;
+
+    const timeoutId = setTimeout(() => {
+      updateDisappearedMessages(user, Array.from(disappearedMessages));
+    }, 1000); // 1초 debounce
+
+    return () => clearTimeout(timeoutId);
   }, [disappearedMessages]);
 
   useEffect(() => {
@@ -355,19 +395,49 @@ export default function MessagesPage() {
       return;
     }
 
-    // 단계별 쪽지 생성
-    const messageList = generateMessages(chapter);
-    
-    // 사라진 메시지 필터링
-    const filteredMessages = messageList.filter(msg => !disappearedMessages.has(msg.id));
-    
-    // 읽은 메시지 상태 복원
-    const restoredMessages = filteredMessages.map(msg => ({
-      ...msg,
-      read: readMessages.has(msg.id),
-    }));
+    // 백엔드 API에서 쪽지 가져오기
+    const loadMessages = async () => {
+      try {
+        const data = await fetchMessages(chapter, Array.from(disappearedMessages));
+        
+        // 사라진 메시지 필터링
+        const filteredMessages = data.messages.filter((msg: Message) => !disappearedMessages.has(msg.id));
+        
+        // effects JSON 파싱
+        const parsedMessages = filteredMessages.map((msg: any) => {
+          const parsed: Message = {
+            ...msg,
+            effects: msg.effects ? JSON.parse(msg.effects) : {},
+          };
+          
+          // effects에서 속성 추출
+          if (parsed.effects.replyDisabled) parsed.replyDisabled = true;
+          if (parsed.effects.autoAppend) parsed.autoAppend = parsed.effects.autoAppend;
+          if (parsed.effects.cannotDelete) parsed.cannotDelete = true;
+          if (parsed.effects.profileMissing) parsed.profileMissing = true;
+          if (parsed.effects.grayedOut) parsed.grayedOut = true;
+          if (parsed.effects.contentDisappears) parsed.contentDisappears = true;
+          if (parsed.effects.lastSeen) parsed.lastSeen = parsed.effects.lastSeen;
+          if (parsed.effects.disappearsOnNextVisit) parsed.disappearsOnNextVisit = true;
+          
+          return parsed;
+        });
+        
+        // 읽은 메시지 상태 복원
+        const restoredMessages = parsedMessages.map((msg: Message) => ({
+          ...msg,
+          read: readMessages.has(msg.id),
+        }));
 
-    setMessages(restoredMessages);
+        setMessages(restoredMessages);
+      } catch (error) {
+        console.error('Failed to load messages:', error);
+        // API 실패 시 빈 배열
+        setMessages([]);
+      }
+    };
+
+    loadMessages();
   }, [chapter, router, disappearedMessages, readMessages]);
 
   const handleMessageClick = (message: Message) => {
@@ -375,10 +445,17 @@ export default function MessagesPage() {
     
     // 읽음 처리
     if (!wasRead) {
+      const user = sessionStorage.getItem("user");
       setReadMessages(prev => new Set([...prev, message.id]));
       setMessages(messages.map(m => 
         m.id === message.id ? { ...m, read: true } : m
       ));
+      // 백엔드에 읽음 상태 전송
+      markMessageAsRead(message.id);
+      // 사용자 데이터에 읽음 상태 저장
+      if (user) {
+        addReadMessage(user, message.id);
+      }
     }
     
     setSelectedMessage(message);
@@ -444,8 +521,12 @@ export default function MessagesPage() {
     // 다음 방문 시 사라질 메시지 처리
     if (message.disappearsOnNextVisit && !wasRead) {
       // 다음 페이지 방문 시 사라지도록 설정
+      const user = sessionStorage.getItem("user");
       setTimeout(() => {
         setDisappearedMessages(prev => new Set([...prev, message.id]));
+        if (user) {
+          addDisappearedMessage(user, message.id);
+        }
       }, 5000);
     }
   };

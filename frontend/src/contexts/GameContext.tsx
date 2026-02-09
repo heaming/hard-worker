@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { saveGameState, getGameState, resetUserData } from '@/lib/user-api';
 
 interface PlayerActions {
   readManual: boolean;
@@ -65,33 +66,70 @@ export function GameProvider({ children }: { children: ReactNode }) {
     username: '',
   });
 
-  // Load state from localStorage
+  // Load state from API
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
+    const loadGameState = async () => {
+      const username = sessionStorage.getItem('user');
+      if (!username) return;
+
       try {
-        const parsed = JSON.parse(saved);
-        setGameState({
-          ...parsed,
-          visitedPages: new Set(parsed.visitedPages || []),
-          triggeredEvents: new Set(parsed.triggeredEvents || []),
-          employeeStatus: new Map(parsed.employeeStatus || []),
-        });
+        const saved = await getGameState(username);
+        if (saved) {
+          setGameState({
+            ...saved,
+            visitedPages: new Set(saved.visitedPages || []),
+            triggeredEvents: new Set(saved.triggeredEvents || []),
+            employeeStatus: new Map(saved.employeeStatus || []),
+          });
+        }
       } catch (e) {
         console.error('Failed to load game state:', e);
+        // localStorage에서 fallback (마이그레이션용)
+        const localSaved = localStorage.getItem(STORAGE_KEY);
+        if (localSaved) {
+          try {
+            const parsed = JSON.parse(localSaved);
+            setGameState({
+              ...parsed,
+              visitedPages: new Set(parsed.visitedPages || []),
+              triggeredEvents: new Set(parsed.triggeredEvents || []),
+              employeeStatus: new Map(parsed.employeeStatus || []),
+            });
+            // localStorage 데이터를 DB로 마이그레이션
+            const toSave = {
+              ...parsed,
+              visitedPages: Array.from(parsed.visitedPages || []),
+              triggeredEvents: Array.from(parsed.triggeredEvents || []),
+              employeeStatus: Array.from(parsed.employeeStatus || []),
+            };
+            saveGameState(username, toSave);
+            localStorage.removeItem(STORAGE_KEY);
+          } catch (e2) {
+            console.error('Failed to parse local storage:', e2);
+          }
+        }
       }
-    }
+    };
+
+    loadGameState();
   }, []);
 
-  // Save state to localStorage
+  // Save state to API (debounced)
   useEffect(() => {
-    const toSave = {
-      ...gameState,
-      visitedPages: Array.from(gameState.visitedPages),
-      triggeredEvents: Array.from(gameState.triggeredEvents),
-      employeeStatus: Array.from(gameState.employeeStatus.entries()),
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    const username = sessionStorage.getItem('user');
+    if (!username || !gameState.username) return;
+
+    const timeoutId = setTimeout(() => {
+      const toSave = {
+        ...gameState,
+        visitedPages: Array.from(gameState.visitedPages),
+        triggeredEvents: Array.from(gameState.triggeredEvents),
+        employeeStatus: Array.from(gameState.employeeStatus.entries()),
+      };
+      saveGameState(username, toSave);
+    }, 1000); // 1초 debounce
+
+    return () => clearTimeout(timeoutId);
   }, [gameState]);
 
   // Auto chapter progression (자연스럽게)
@@ -101,13 +139,30 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const { playerActions, visitedPages, aiAwarenessLevel } = gameState;
 
       // Chapter 1 → 2: 대시보드 방문 + 공지 읽음 + 3분 경과
-      if (
-        gameState.currentChapter === 1 &&
-        visitedPages.has('/dashboard') &&
-        playerActions.readNotices >= 1 &&
-        elapsed >= 3
-      ) {
-        setGameState(prev => ({ ...prev, currentChapter: 2 }));
+      if (gameState.currentChapter === 1) {
+        const hasDashboard = visitedPages.has('/dashboard');
+        const hasReadNotices = playerActions.readNotices >= 1;
+        const hasElapsed = elapsed >= 3;
+        
+        // 개발 환경에서만 로그 출력
+        if (process.env.NODE_ENV === 'development') {
+          console.log('[GameContext] Chapter 1 → 2 진행 조건 확인:', {
+            currentChapter: gameState.currentChapter,
+            hasDashboard,
+            hasReadNotices,
+            readNotices: playerActions.readNotices,
+            hasElapsed,
+            elapsedMinutes: elapsed.toFixed(2),
+            visitedPages: Array.from(visitedPages),
+            startTime: gameState.startTime,
+            now: Date.now(),
+          });
+        }
+
+        if (hasDashboard && hasReadNotices && hasElapsed) {
+          console.log('[GameContext] ✅ Chapter 2로 진행!');
+          setGameState(prev => ({ ...prev, currentChapter: 2 }));
+        }
       }
 
       // Chapter 2 → 3: AI 챗봇 3회 대화 + 매뉴얼 열람
@@ -259,7 +314,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const getCurrentChapter = useCallback(() => gameState.currentChapter, [gameState.currentChapter]);
 
-  const resetGame = useCallback(() => {
+  const resetGame = useCallback(async () => {
+    const username = sessionStorage.getItem('user');
+    if (username) {
+      await resetUserData(username);
+    }
     localStorage.removeItem(STORAGE_KEY);
     setGameState({
       currentChapter: 1,
